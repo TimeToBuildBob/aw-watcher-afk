@@ -8,8 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 
-spec = importlib.util.spec_from_file_location(
-    "windows_backend", Path(__file__).parents[1] / "aw_watcher_afk" / "windows.py"
+spec = importlib.util.spec_from_file_location("aw_watcher_afk.windows", Path(__file__).parents[1] / "aw_watcher_afk" / "windows.py"
 )
 windows = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(windows)

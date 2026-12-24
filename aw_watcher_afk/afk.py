@@ -9,21 +9,19 @@ from aw_client import ActivityWatchClient
 from aw_core.models import Event
 
 from .config import load_config
-from .media import MediaPresence
+from .media import MediaPresence, any_probe
 
 system = platform.system()
 
 if system == "Windows":
     # noreorder
-    from .windows import seconds_since_last_input, is_screen_locked  # fmt: skip
+    from .windows import MEDIA_PROBES, seconds_since_last_input, is_screen_locked  # fmt: skip
 elif system == "Darwin":
     # noreorder
-    from .macos import seconds_since_last_input, is_screen_locked  # fmt: skip
-    from .macos import frontmost_app_keeps_display_awake  # fmt: skip
+    from .macos import MEDIA_PROBES, seconds_since_last_input, is_screen_locked  # fmt: skip
 elif system == "Linux":
     # noreorder
-    from .unix import seconds_since_last_input, is_screen_locked  # fmt: skip
-    from .audio import is_microphone_in_use  # fmt: skip
+    from .unix import MEDIA_PROBES, seconds_since_last_input, is_screen_locked  # fmt: skip
 else:
     raise Exception(f"Unsupported platform: {system}")
 
@@ -43,7 +41,7 @@ class Settings:
 
 
 class AFKWatcher:
-    # Set when --detect-media is enabled on a platform that supports it.
+    # Set when --detect-media is enabled.
     media: Optional[MediaPresence] = None
 
     def __init__(self, args, testing=False):
@@ -60,19 +58,7 @@ class AFKWatcher:
         )
 
         if getattr(args, "detect_media", False):
-            if system == "Darwin":
-                self.media = MediaPresence(
-                    frontmost_app_keeps_display_awake, self.settings.timeout
-                )
-            else:
-                logger.warning("--detect-media is only supported on macOS; ignoring")
-        if getattr(args, "detect_mic", False):
-            if system == "Linux":
-                # The microphone is a second source for the same presence
-                # logic: in use counts as input at the moment it was seen.
-                self.media = MediaPresence(is_microphone_in_use, self.settings.timeout)
-            else:
-                logger.warning("--detect-mic is only supported on Linux; ignoring")
+            self.media = MediaPresence(any_probe(MEDIA_PROBES), self.settings.timeout)
 
         # Store initial parent PID for orphan detection
         self._initial_ppid = os.getppid()
@@ -103,7 +89,7 @@ class AFKWatcher:
         # of AFK). After an unlock without HID input this is later than
         # last_input, which still predates the lock.
         not_afk_start: Optional[datetime] = None
-        # Last time the frontmost app was observed keeping the display awake.
+        # Last time a video or call was observed.
         media_last_seen: Optional[float] = None
         media_previous_wall: Optional[datetime] = None
         media_previous_tick: Optional[float] = None
@@ -134,15 +120,19 @@ class AFKWatcher:
                     media_tick = monotonic()
                     resumed_after_gap = False
                     if media_previous_wall is not None and media_previous_tick is not None:
-                        # macOS monotonic time stops during sleep. Age retained
+                        # On macOS and Linux monotonic time stops during sleep. Age retained
                         # observations by the missing time and invalidate the cache.
                         # Large forward wall-clock corrections use the same safe
                         # fallback; rollback never makes an observation younger.
-                        missing = (now - media_previous_wall).total_seconds() - (
-                            media_tick - media_previous_tick
-                        )
+                        elapsed = (now - media_previous_wall).total_seconds()
+                        missing = elapsed - (media_tick - media_previous_tick)
                         if missing > self.settings.poll_time:
                             media_sleep_seconds += missing
+                            resumed_after_gap = True
+                            self.media.reset()
+                        elif elapsed > self.settings.timeout:
+                            # On Windows it runs on during sleep, so the age is
+                            # already right.
                             resumed_after_gap = True
                             self.media.reset()
                     media_previous_wall, media_previous_tick = now, media_tick

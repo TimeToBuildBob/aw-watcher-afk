@@ -7,15 +7,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aw_watcher_afk import afk
 from aw_watcher_afk.audio import (
     AudioActivityDetector,
     _has_non_monitor_stream,
-    _pactl_env,
+    host_env,
     _parse_stream_targets,
-    is_microphone_in_use,
 )
-from aw_watcher_afk.media import MediaPresence
 
 # Short stream rows contain numeric device indices, not device names.
 MIC_STREAM = "5\t4\t22\tprotocol-native.c\ts16le 2ch 44100Hz\n"
@@ -137,9 +134,8 @@ class DetectorTests(unittest.TestCase):
             "Source Output #5\n\tSource: 4\n",
             ACTIVE_MIC.replace("no", "maybe"),
         ):
-            with (
-                self.subTest(output=output),
-                patch("aw_watcher_afk.audio._run_pactl", side_effect=[output, DEVICES]),
+            with self.subTest(output=output), patch(
+                "aw_watcher_afk.audio._run_pactl", side_effect=[output, DEVICES]
             ):
                 self.assertIsNone(detector.is_microphone_in_use())
 
@@ -202,7 +198,7 @@ class PactlEnvTests(unittest.TestCase):
             sys, "frozen", False, create=True
         ):
             self.assertEqual(
-                _pactl_env(), {"LD_LIBRARY_PATH": "/opt/lib", "LC_ALL": "C"}
+                host_env(), {"LD_LIBRARY_PATH": "/opt/lib", "LC_ALL": "C"}
             )
 
     def test_packaged_watcher_restores_the_original_library_path(self):
@@ -211,35 +207,14 @@ class PactlEnvTests(unittest.TestCase):
             sys, "frozen", True, create=True
         ):
             self.assertEqual(
-                _pactl_env(), {"LD_LIBRARY_PATH": "/opt/lib", "LC_ALL": "C"}
+                host_env(), {"LD_LIBRARY_PATH": "/opt/lib", "LC_ALL": "C"}
             )
 
     def test_packaged_watcher_drops_a_library_path_it_set_itself(self):
         with patch.dict("os.environ", {"LD_LIBRARY_PATH": "/tmp/_MEI1"}, clear=True), patch.object(
             sys, "frozen", True, create=True
         ):
-            self.assertEqual(_pactl_env(), {"LC_ALL": "C"})
-
-
-@unittest.skipUnless(afk.system == "Linux", "--detect-mic is Linux-only")
-class DetectMicWiringTests(unittest.TestCase):
-    def _watcher(self, **args):
-        defaults = dict(detect_media=False, detect_mic=False, host=None, port=None)
-        args = SimpleNamespace(**{**defaults, **args})
-        config = {"timeout": 180, "poll_time": 5}
-        with patch.object(afk, "ActivityWatchClient"), patch.object(
-            afk, "load_config", return_value=config
-        ):
-            return afk.AFKWatcher(args, testing=True)
-
-    def test_detect_mic_uses_the_microphone_as_presence_source(self):
-        watcher = self._watcher(detect_mic=True, timeout=None, poll_time=None)
-        self.assertIsInstance(watcher.media, MediaPresence)
-        self.assertIs(watcher.media._probe, is_microphone_in_use)
-
-    def test_off_by_default(self):
-        watcher = self._watcher(timeout=None, poll_time=None)
-        self.assertIsNone(watcher.media)
+            self.assertEqual(host_env(), {"LC_ALL": "C"})
 
 
 if __name__ == "__main__":

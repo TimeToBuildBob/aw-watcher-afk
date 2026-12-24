@@ -1,6 +1,6 @@
-"""Best-effort detection of microphone capture, for --detect-mic.
+"""Best-effort detection of microphone capture, for --detect-media on Linux.
 
-Linux only, built on PulseAudio/PipeWire's ``pactl`` when it is available.
+Built on PulseAudio/PipeWire's ``pactl`` when it is available.
 Only stream *metadata* is read (which sources have an active recording
 stream); no audio content is ever accessed.
 
@@ -101,7 +101,7 @@ def _active_stream_targets(output: str, devices: str, kind: str) -> Optional[boo
     return None if unknown or active is None else False
 
 
-def _pactl_env() -> Dict[str, str]:
+def host_env() -> Dict[str, str]:
     """C locale, and outside the packaged watcher's bundled libraries.
 
     PyInstaller points LD_LIBRARY_PATH at the bundle and keeps the original
@@ -122,7 +122,7 @@ def _run_pactl(pactl: str, kind: str) -> Optional[str]:
     try:
         result = subprocess.run(
             [pactl, "list", *(["short"] if kind in ("sources", "sinks") else []), kind],
-            env=_pactl_env(),
+            env=host_env(),
             capture_output=True,
             text=True,
             # Client metadata need not match the watcher's locale. Only ASCII

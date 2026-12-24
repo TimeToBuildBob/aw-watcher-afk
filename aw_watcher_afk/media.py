@@ -1,7 +1,7 @@
-"""Opt-in "foreground media keeps the display awake" detection.
+"""Opt-in detection of video and calls, which count as being present.
 
-Platform-independent logic only: the macOS probe lives in ``macos.py`` and
-feeds the helpers here, so this module is importable (and testable) anywhere.
+Platform-independent logic only: each platform module lists its probes in
+``MEDIA_PROBES``, so this module is importable (and testable) anywhere.
 """
 
 import logging
@@ -9,6 +9,9 @@ import time
 from typing import Callable, Iterable, Mapping, Optional
 
 logger = logging.getLogger(__name__)
+
+# True: a video or call was seen. None: this source cannot tell.
+Probe = Callable[[], Optional[bool]]
 
 # Assertion types that keep the *display* awake. "UserIsActive" is deliberately
 # absent: it is asserted by ordinary input and says nothing about media.
@@ -68,6 +71,26 @@ def foreground_holds_display_assertion(
     return False
 
 
+def any_probe(probes: Iterable[Probe]) -> Callable[[], bool]:
+    """One probe out of several. One that fails must not hide another that sees
+    something, so its error is only raised if none does."""
+    probes = tuple(probes)
+
+    def probe() -> bool:
+        error: Optional[Exception] = None
+        for single in probes:
+            try:
+                if single():
+                    return True
+            except Exception as e:
+                error = error or e
+        if error is not None:
+            raise error
+        return False
+
+    return probe
+
+
 class MediaPresence:
     """Rate-limited, failure-tolerant wrapper around a media probe.
 
@@ -77,7 +100,7 @@ class MediaPresence:
 
     def __init__(
         self,
-        probe: Callable[[], Optional[bool]],
+        probe: Probe,
         timeout: float,
         probe_after: float = PROBE_AFTER_SECONDS,
         cache_seconds: float = CACHE_SECONDS,

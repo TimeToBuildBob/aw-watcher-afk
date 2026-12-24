@@ -51,50 +51,37 @@ For controller-related or unexplained Windows activity, see the
 Windows idle time with aggregate mouse/keyboard injection flags without
 recording input content or changing AFK behavior.
 
-## macOS: stay active during video and calls (opt-in)
+## Count video and calls as activity (opt-in)
 
-By default, watching a video or sitting in a call without touching the keyboard
-or mouse becomes AFK after the timeout. On macOS you can opt in to treating the
-frontmost app as active while it keeps the display awake:
+Watching a video or sitting in a call without touching the keyboard or mouse
+becomes AFK after the timeout. To count it as activity instead, start the
+watcher with `--detect-media`, or set this in its config and restart it:
 
-```sh
-aw-watcher-afk --detect-media
+```toml
+[aw-watcher-afk]
+detect_media = true
 ```
 
-or set `detect_media = true` in the `[aw-watcher-afk]` section of the config.
+After about 60 seconds without input the watcher asks, at most every 15 seconds:
 
-How it works and its limits:
+| | A video is playing | A call is on |
+|---|---|---|
+| **Windows** | a program keeps the display on | a program uses the microphone |
+| **macOS** | the app in front keeps the display on | a program uses the microphone (macOS 14.2 or later) |
+| **Linux** | an app keeps the screen on (GNOME, Cinnamon, MATE, KDE) | a program records from a microphone (`pactl`) |
 
-- Once you have been idle for about 60 seconds (or earlier, when the timeout is
-  shorter), the watcher checks (cached for 15 s) whether the frontmost app, or a
-  direct child of it, holds an enabled `PreventUserIdleDisplaySleep` /
-  `NoDisplaySleepAssertion` power assertion. `caffeinate`, `runningboardd` and
-  `WindowServer` are ignored, and assertions made *on behalf of* the frontmost
-  app by some other process do not count.
-- Locking the screen always goes AFK, even while media keeps playing.
-- The same audio playing while another app is in front does not count.
-- Presence is recorded from when media was observed, so when playback stops or
-  focus moves away AFK starts there, and time you were watching is never
-  relabelled as AFK.
-- If the check fails, ordinary idle detection applies. The flag is ignored on
-  other platforms.
-- Safari is not verified; Firefox is the tested workflow.
+- Locking the screen always goes AFK (on Linux within 30 seconds, and only if
+  the desktop reports the lock to systemd-logind).
+- Playing only sound, such as music, does not count.
+- When the video or call ends, you become AFK from that moment, not from your
+  last input. Events already stored are not changed.
+- Only whether something was found is used. Which program it was, or anything
+  it shows or says, is neither stored nor logged.
+- If a check fails or isn't available, ordinary idle detection applies.
 
-## Linux: stay active while the microphone is in use (opt-in)
-
-A call in which you only talk and listen becomes AFK after the timeout. On
-Linux you can opt in to treating a recording microphone as activity:
-
-```sh
-aw-watcher-afk --detect-mic
-```
-
-or set `detect_mic = true` in the `[aw-watcher-afk]` section of the config.
-
-- It uses the same presence logic as `--detect-media` on macOS: once you have
-  been idle for about 60 seconds, `pactl` (PulseAudio or PipeWire) is asked,
-  cached for 15 s, whether a program records from a real input. Monitor sources
-  (recording what the computer plays) do not count, nor do paused streams.
-- Only which streams exist is read, never audio.
-- Locking the screen always goes AFK, even during a call.
-- Without `pactl`, or if it fails, ordinary idle detection applies.
+Known limits: programs that keep the display on or the microphone open all the
+time (such as "caffeine" tools or some noise filters) make you count as present
+until you lock the screen. On Windows and Linux the video may be behind another
+window. On Linux, players that only ask the X server (such as mpv) are not seen,
+and some Firefox versions (153, for one) also keep the screen on for sound in
+the visible tab.

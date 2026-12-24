@@ -4,9 +4,12 @@ import subprocess
 import sys
 import time
 from time import monotonic, sleep
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
+from .audio import is_microphone_in_use
+from .inhibitors import app_keeps_screen_on
 from .listeners import GamepadListener, KeyboardListener, MouseListener
+from .media import Probe
 
 # Idle time is elapsed time, so measure it on a clock that DST changes, NTP
 # steps and manual clock changes can't move. On Linux, CLOCK_BOOTTIME also
@@ -289,6 +292,9 @@ def _query_screen_locked() -> bool:
     _failing_since = None
     _last_locked = result.stdout.strip() == "yes"
     return _last_locked
+
+
+MEDIA_PROBES: Tuple[Probe, ...] = (app_keeps_screen_on, is_microphone_in_use)
 
 
 if __name__ == "__main__":
