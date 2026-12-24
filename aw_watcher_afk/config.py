@@ -10,6 +10,9 @@ poll_time = 5
 # macOS only: stay not-AFK while the frontmost app keeps the display awake
 # (video playback, calls). Off by default.
 detect_media = false
+# Linux only: stay not-AFK while a program records from the microphone
+# (a call in which you only talk and listen). Off by default.
+detect_mic = false
 
 [aw-watcher-afk-testing]
 timeout = 20
@@ -30,6 +33,7 @@ def parse_args():
     default_poll_time = config["poll_time"]
     default_timeout = config["timeout"]
     default_detect_media = config.get("detect_media", False)
+    default_detect_mic = config.get("detect_mic", False)
 
     parser = argparse.ArgumentParser(
         description="A watcher for keyboard and mouse input to detect AFK state."
@@ -59,6 +63,14 @@ def parse_args():
         help="macOS only: stay not-AFK while the frontmost app is playing "
         "video or on a call (it holds a display-sleep assertion). "
         "Locking the screen still goes AFK.",
+    )
+    parser.add_argument(
+        "--detect-mic",
+        dest="detect_mic",
+        action="store_true",
+        default=default_detect_mic,
+        help="Linux only: stay not-AFK while a program records from the "
+        "microphone (e.g. a call). Locking the screen still goes AFK.",
     )
     parsed_args = parser.parse_args()
     return parsed_args
