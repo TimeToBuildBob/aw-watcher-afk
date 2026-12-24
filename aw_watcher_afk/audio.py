@@ -1,19 +1,12 @@
-"""Best-effort detection of microphone capture and audio playback.
+"""Best-effort detection of microphone capture, for --detect-mic.
 
 Linux only, built on PulseAudio/PipeWire's ``pactl`` when it is available.
-Only stream *metadata* is read (which sources/sinks have an active stream);
-no audio content is ever accessed.
+Only stream *metadata* is read (which sources have an active recording
+stream); no audio content is ever accessed.
 
-The two signals are deliberately kept separate because they have very
-different strengths:
-
-* **Microphone in use** (an active call) is a strong signal that the user is
-  present, and a candidate for extending the not-AFK state.
-* **Audio output playing** is a weak signal (it may be background music), so
-  it is reported but does not override the AFK state by default.
-
-Every ``is_*`` method returns ``None`` when the query cannot be performed
-(not Linux, no ``pactl``, or the command failed) so callers can fail safe.
+``is_microphone_in_use`` returns ``None`` when the query cannot be performed
+(not Linux, no ``pactl``, or the command failed); ``MediaPresence`` treats
+that as "not in use", so ordinary idle detection decides.
 """
 
 import logging
@@ -21,7 +14,8 @@ import os
 import platform
 import shutil
 import subprocess
-from typing import List, Optional
+import sys
+from typing import Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -107,11 +101,28 @@ def _active_stream_targets(output: str, devices: str, kind: str) -> Optional[boo
     return None if unknown or active is None else False
 
 
+def _pactl_env() -> Dict[str, str]:
+    """C locale, and outside the packaged watcher's bundled libraries.
+
+    PyInstaller points LD_LIBRARY_PATH at the bundle and keeps the original
+    value in LD_LIBRARY_PATH_ORIG; a system binary may fail to load with the
+    bundle's libraries, which would read as "microphone not in use".
+    """
+    env = {**os.environ, "LC_ALL": "C"}
+    if getattr(sys, "frozen", False):
+        orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if orig is not None:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def _run_pactl(pactl: str, kind: str) -> Optional[str]:
     try:
         result = subprocess.run(
             [pactl, "list", *(["short"] if kind in ("sources", "sinks") else []), kind],
-            env={**os.environ, "LC_ALL": "C"},
+            env=_pactl_env(),
             capture_output=True,
             text=True,
             # Client metadata need not match the watcher's locale. Only ASCII
@@ -131,7 +142,7 @@ def _run_pactl(pactl: str, kind: str) -> Optional[str]:
 
 
 class AudioActivityDetector:
-    """Queries ``pactl`` for active capture/playback streams.
+    """Queries ``pactl`` for active capture streams.
 
     A ``pactl`` path can be injected for testing; otherwise it is resolved
     from ``$PATH`` on Linux.
@@ -163,27 +174,9 @@ class AudioActivityDetector:
             return None
         return _active_stream_targets(output, sources, "source-outputs")
 
-    def is_audio_playing(self) -> Optional[bool]:
-        """True while a non-monitor sink has an active playback stream."""
-        output = self._query("sink-inputs")
-        if output is None:
-            return None
-        if not output.strip():
-            return False
-        if _active_stream_targets(output, "", "sink-inputs") is False:
-            return False
-        sinks = self._query("sinks")
-        if sinks is None:
-            return None
-        return _active_stream_targets(output, sinks, "sink-inputs")
-
 
 _detector = AudioActivityDetector()
 
 
 def is_microphone_in_use() -> Optional[bool]:
     return _detector.is_microphone_in_use()
-
-
-def is_audio_playing() -> Optional[bool]:
-    return _detector.is_audio_playing()
