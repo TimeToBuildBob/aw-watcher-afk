@@ -79,3 +79,22 @@ How it works and its limits:
 - If the check fails, ordinary idle detection applies. The flag is ignored on
   other platforms.
 - Safari is not verified; Firefox is the tested workflow.
+
+## Linux: stay active while the microphone is in use (opt-in)
+
+A call in which you only talk and listen becomes AFK after the timeout. On
+Linux you can opt in to treating a recording microphone as activity:
+
+```sh
+aw-watcher-afk --detect-mic
+```
+
+or set `detect_mic = true` in the `[aw-watcher-afk]` section of the config.
+
+- It uses the same presence logic as `--detect-media` on macOS: once you have
+  been idle for about 60 seconds, `pactl` (PulseAudio or PipeWire) is asked,
+  cached for 15 s, whether a program records from a real input. Monitor sources
+  (recording what the computer plays) do not count, nor do paused streams.
+- Only which streams exist is read, never audio.
+- Locking the screen always goes AFK, even during a call.
+- Without `pactl`, or if it fails, ordinary idle detection applies.
