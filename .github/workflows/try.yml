@@ -1,0 +1,15 @@
+name: try-mac
+on: {push: {branches: [tmp/try-mac-8fdd]}}
+permissions: {contents: read}
+jobs:
+  try:
+    strategy: {fail-fast: false, matrix: {os: [macos-latest, windows-latest]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.9"}
+      - run: pip install -q poetry && poetry install -q
+      - run: poetry run python -m unittest discover -v -s tests -p "test_afk_[fm]*.py"
+      - run: poetry run python probe.py
