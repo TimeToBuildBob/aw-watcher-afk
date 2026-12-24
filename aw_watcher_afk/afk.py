@@ -23,6 +23,7 @@ elif system == "Darwin":
 elif system == "Linux":
     # noreorder
     from .unix import seconds_since_last_input, is_screen_locked  # fmt: skip
+    from .audio import is_microphone_in_use  # fmt: skip
 else:
     raise Exception(f"Unsupported platform: {system}")
 
@@ -65,6 +66,13 @@ class AFKWatcher:
                 )
             else:
                 logger.warning("--detect-media is only supported on macOS; ignoring")
+        if getattr(args, "detect_mic", False):
+            if system == "Linux":
+                # The microphone is a second source for the same presence
+                # logic: in use counts as input at the moment it was seen.
+                self.media = MediaPresence(is_microphone_in_use, self.settings.timeout)
+            else:
+                logger.warning("--detect-mic is only supported on Linux; ignoring")
 
         # Store initial parent PID for orphan detection
         self._initial_ppid = os.getppid()
